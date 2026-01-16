@@ -1,0 +1,94 @@
+ADDON PROMPT (append to your existing Replit build prompt)
+Upgrade AutoFlow AI from Support-only to a ROLE-AGNOSTIC automation platform that supports Sales, CSM, SDR, and Support personas. The same automation engine should work across different object types (Cases, Opportunities, Leads, Accounts) with role-based templates, selectors, and actions. Use MOCK DATA ONLY.
+
+1) Multi-Role + Multi-Object Support
+- Add a bot “Scope” section on Create Bot and Edit Bot:
+  - role: "Support" | "Sales" | "CSM" | "SDR" | "Custom"
+  - objectType: "Case" | "Opportunity" | "Lead" | "Account"
+- Store this in the bot schema:
+  bot.scope = { role, objectType }
+- The UI should show role-specific starter templates and sample prompts.
+
+2) Role-Based Templates (Starter Bots)
+Provide 6–8 templates users can pick from to prefill the wizard:
+Support templates:
+- Bug Mitigation Bot
+- Bulk Case Remediation Bot
+Sales templates:
+- Renewal Risk Tracker Bot
+- No-Activity Follow-Up Bot
+CSM templates:
+- Health Score Drop Escalation Bot
+- Renewal + QBR Scheduler Bot
+SDR templates:
+- New Lead Follow-Up Bot
+- No Reply in 48 Hours Bot
+
+Each template should:
+- set scope.role + scope.objectType
+- provide a default selector
+- provide default triggers/actions/safeguards
+- include a natural-language description that can be edited
+
+3) Unified Case/Record Selection Builder (Works for all object types)
+Extend the existing “Case Selection Builder” to be a generic “Record Selection Builder” depending on objectType:
+- For objectType="Case": use fields like subject, description, productFamily, issueType, priority, region, queue, detectedIntent, intentConfidence
+- For objectType="Opportunity": use fields like renewalDate, stage, amount, owner, accountName, daysSinceLastActivity, riskFlag, region, detectedIntent, intentConfidence
+- For objectType="Lead": use fields like source, title, company, lastContactedDays, status, region, detectedIntent, intentConfidence
+- For objectType="Account": use fields like healthScore, renewalDate, tier, industry, region, riskFlag, detectedIntent, intentConfidence
+
+Selection modes must still support:
+A) Keywords mode (search across relevant text fields per objectType)
+B) Categorization mode (objectType-specific dropdown filters)
+C) Intent mode (detectedIntent + minConfidence)
+D) Combined mode with AND/OR logic
+
+4) Action Library by Object Type (Simulated)
+Add an “Available Actions” panel that changes based on objectType and role.
+Support/Case actions:
+- attachKB, addInternalNote, assignQueue, notifyChannel, closeCase, escalate
+Sales/Opportunity actions:
+- createTask, sendEmail, notifyChannel, updateOpportunityField, scheduleMeeting
+CSM/Account actions:
+- createTask, notifyChannel, scheduleQBR, flagRisk, sendEmail
+SDR/Lead actions:
+- sendEmail, createTask, notifyChannel, updateLeadStatus
+
+Guardrails:
+- Only allow actions relevant to the chosen objectType.
+- Require role-based permission for sensitive actions (e.g., closeCase, updateOpportunityField).
+- Enforce maxRecordsPerRun limit (e.g., 50).
+- Require expiresAt for “incident” or “short-lived” bots.
+
+5) Simulation Engine Updates
+- Create separate mock datasets for each objectType:
+  - mockCases (20–50)
+  - mockOpportunities (20–50)
+  - mockLeads (20–50)
+  - mockAccounts (20–50)
+- Run Simulation must:
+  - load the dataset based on bot.scope.objectType
+  - apply selector filtering first (record selection)
+  - then apply triggers/actions/safeguards
+  - show diagnostics: totalScanned, totalMatched, matchedBy (keywords/categorization/intent), actionsExecuted, actionsBlocked, reasons
+
+6) API Updates (Express)
+- Update bot schema and endpoints to support scope:
+  - POST/PUT /api/bots includes bot.scope and objectType-specific selector/actions
+- Update simulation endpoint:
+  - POST /api/runs/simulate accepts botId and uses the correct dataset by objectType
+- Audit log entries must include role + objectType + bot.version.
+
+7) UI/UX Requirements
+- Add a “Role” switcher and “Object Type” selector in Create/Edit Bot.
+- Add template tiles grouped by role on the Dashboard.
+- Show a banner: “Mock Data Only” and “No PII”.
+- Keep the app fully functional without any API keys and runnable on Replit.
+
+8) Schema Additions (must match in code)
+bot.scope = {
+  role: "Support" | "Sales" | "CSM" | "SDR" | "Custom",
+  objectType: "Case" | "Opportunity" | "Lead" | "Account"
+}
+bot.selector.mode = "keywords" | "categorization" | "intent" | "combined"
+bot.actions[] must be validated against objectType action whitelist.

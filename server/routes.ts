@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertBotSchema, workflowSchema, selectorSchema, botSchema } from "@shared/schema";
+import { insertBotSchema, workflowSchema, selectorSchema, botSchema, OBJECT_TYPES, type ObjectType } from "@shared/schema";
 import { z } from "zod";
 
 const updateBotSchema = botSchema.partial().omit({ id: true, createdAt: true, version: true });
@@ -51,9 +51,11 @@ export async function registerRoutes(
         userRole: parsed.createdBy,
         botId: bot.id,
         botName: bot.name,
+        botRole: bot.scope?.role || "Support",
+        objectType: bot.scope?.objectType || "Case",
         action: "bot_created",
         outcome: "Success",
-        details: `Bot "${bot.name}" created`,
+        details: `Bot "${bot.name}" created for ${bot.scope?.role || "Support"} / ${bot.scope?.objectType || "Case"}`,
         version: 1,
       });
       
@@ -189,12 +191,12 @@ export async function registerRoutes(
 
   app.post("/api/translate", async (req, res) => {
     try {
-      const { prompt } = req.body;
+      const { prompt, objectType = "Case" } = req.body;
       if (!prompt || typeof prompt !== "string") {
         return res.status(400).json({ error: "Prompt is required" });
       }
       
-      const workflow = await storage.translatePrompt(prompt);
+      const workflow = await storage.translatePrompt(prompt, objectType as ObjectType);
       res.json({ workflow });
     } catch (error) {
       res.status(500).json({ error: "Failed to translate prompt" });
@@ -203,13 +205,13 @@ export async function registerRoutes(
 
   app.post("/api/validate", async (req, res) => {
     try {
-      const { workflow, userRole } = req.body;
+      const { workflow, userRole, objectType = "Case" } = req.body;
       if (!workflow) {
         return res.status(400).json({ error: "Workflow is required" });
       }
       
       const parsed = workflowSchema.parse(workflow);
-      const result = await storage.validateWorkflow(parsed, userRole || "User");
+      const result = await storage.validateWorkflow(parsed, userRole || "User", objectType as ObjectType);
       res.json(result);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -227,6 +229,19 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/templates", async (req, res) => {
+    try {
+      const templates = await storage.getTemplates();
+      const role = req.query.role as string | undefined;
+      if (role) {
+        return res.json(templates.filter(t => t.role === role));
+      }
+      res.json(templates);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get templates" });
+    }
+  });
+
   app.get("/api/mock-cases", async (req, res) => {
     try {
       const cases = await storage.getMockCases();
@@ -236,12 +251,54 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/mock-opportunities", async (req, res) => {
+    try {
+      const opportunities = await storage.getMockOpportunities();
+      res.json(opportunities);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get mock opportunities" });
+    }
+  });
+
+  app.get("/api/mock-leads", async (req, res) => {
+    try {
+      const leads = await storage.getMockLeads();
+      res.json(leads);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get mock leads" });
+    }
+  });
+
+  app.get("/api/mock-accounts", async (req, res) => {
+    try {
+      const accounts = await storage.getMockAccounts();
+      res.json(accounts);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get mock accounts" });
+    }
+  });
+
+  app.get("/api/records/:objectType", async (req, res) => {
+    try {
+      const objectType = req.params.objectType as ObjectType;
+      if (!OBJECT_TYPES.includes(objectType)) {
+        return res.status(400).json({ error: "Invalid object type" });
+      }
+      const records = await storage.getRecordsByObjectType(objectType);
+      res.json(records);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get records" });
+    }
+  });
+
   app.post("/api/preview-cases", async (req, res) => {
     try {
-      const { selector } = req.body;
+      const { selector, objectType = "Case" } = req.body;
+      
+      const allRecords = await storage.getRecordsByObjectType(objectType as ObjectType);
+      
       if (!selector) {
-        const allCases = await storage.getMockCases();
-        return res.json({ count: allCases.length, total: allCases.length });
+        return res.json({ count: allRecords.length, total: allRecords.length });
       }
       
       const parsed = selectorSchema.safeParse(selector);
@@ -249,10 +306,9 @@ export async function registerRoutes(
         return res.status(400).json({ error: parsed.error.errors });
       }
       
-      const allCases = await storage.getMockCases();
-      const { cases: filteredCases } = await storage.getFilteredCases(parsed.data);
+      const { records: filteredRecords } = await storage.getFilteredRecords(parsed.data, objectType as ObjectType);
       
-      res.json({ count: filteredCases.length, total: allCases.length });
+      res.json({ count: filteredRecords.length, total: allRecords.length });
     } catch (error) {
       res.status(500).json({ error: "Failed to preview cases" });
     }
@@ -280,14 +336,15 @@ export async function registerRoutes(
         return res.status(404).json({ error: "Bot not found" });
       }
       
-      const allCases = await storage.getMockCases();
+      const objectType = bot.scope?.objectType || "Case";
+      const allRecords = await storage.getRecordsByObjectType(objectType);
       
-      let casesToProcess = allCases;
+      let recordsToProcess = allRecords;
       let matchDetailsFromSelector = new Map<string, string[]>();
       
       if (bot.selector) {
-        const { cases: filtered, matchDetails } = await storage.getFilteredCases(bot.selector);
-        casesToProcess = filtered;
+        const { records: filtered, matchDetails } = await storage.getFilteredRecords(bot.selector, objectType);
+        recordsToProcess = filtered;
         matchDetailsFromSelector = matchDetails;
       }
       
@@ -303,30 +360,49 @@ export async function registerRoutes(
       let actionsExecuted = 0;
       let blockedActions = 0;
       
-      for (const c of casesToProcess) {
+      const getRecordId = (record: any): string => {
+        return record.caseId || record.opportunityId || record.leadId || record.accountId || "unknown";
+      };
+      
+      for (const record of recordsToProcess) {
         let matched = true;
         const trigger = bot.workflow.trigger;
+        const recordId = getRecordId(record);
         
-        if (trigger.caseType && c.caseType !== trigger.caseType) {
-          matched = false;
+        // Case-specific triggers
+        if (objectType === "Case") {
+          if (trigger.caseType && record.caseType !== trigger.caseType) matched = false;
+          if (trigger.errorCode && record.errorCode !== trigger.errorCode) matched = false;
+          if (trigger.product && record.product !== trigger.product) matched = false;
         }
-        if (trigger.errorCode && c.errorCode !== trigger.errorCode) {
-          matched = false;
+        
+        // Opportunity-specific triggers
+        if (objectType === "Opportunity") {
+          if (trigger.riskFlag && record.riskFlag !== trigger.riskFlag) matched = false;
+          if (trigger.daysInactive && record.daysSinceLastActivity < trigger.daysInactive) matched = false;
+          if (trigger.stage && record.stage !== trigger.stage) matched = false;
         }
-        if (trigger.keywords && trigger.keywords.length > 0) {
-          const hasKeyword = trigger.keywords.some(k => 
-            c.keywords.some(ck => ck.toLowerCase().includes(k.toLowerCase()))
+        
+        // Lead-specific triggers
+        if (objectType === "Lead") {
+          if (trigger.status && record.status !== trigger.status) matched = false;
+        }
+        
+        // Account-specific triggers
+        if (objectType === "Account") {
+          if (trigger.healthScore === "critical" && record.healthScore > 20) matched = false;
+        }
+        
+        // Common triggers
+        if (trigger.region && record.region !== trigger.region) matched = false;
+        if (trigger.keywords && trigger.keywords.length > 0 && record.keywords) {
+          const hasKeyword = trigger.keywords.some((k: string) => 
+            record.keywords.some((rk: string) => rk.toLowerCase().includes(k.toLowerCase()))
           );
           if (!hasKeyword) matched = false;
         }
-        if (trigger.product && c.product !== trigger.product) {
-          matched = false;
-        }
-        if (trigger.region && c.region !== trigger.region) {
-          matched = false;
-        }
         
-        const selectorRules = matchDetailsFromSelector.get(c.caseId) || [];
+        const selectorRules = matchDetailsFromSelector.get(recordId) || [];
         
         if (matched) {
           matchedCases++;
@@ -344,7 +420,7 @@ export async function registerRoutes(
           }
           
           details.push({
-            caseId: c.caseId,
+            caseId: recordId,
             matched: true,
             matchedRules: selectorRules.length > 0 ? selectorRules : undefined,
             actionsApplied: appliedActions,
@@ -352,7 +428,7 @@ export async function registerRoutes(
           });
         } else {
           details.push({
-            caseId: c.caseId,
+            caseId: recordId,
             matched: false,
             matchedRules: selectorRules.length > 0 ? selectorRules : undefined,
             actionsApplied: [],
@@ -365,10 +441,11 @@ export async function registerRoutes(
       const run = await storage.createRun({
         botId,
         botName: bot.name,
+        objectType,
         executedAt: new Date().toISOString(),
-        totalCases: casesToProcess.length,
-        totalScanned: allCases.length,
-        totalMatched: casesToProcess.length,
+        totalCases: recordsToProcess.length,
+        totalScanned: allRecords.length,
+        totalMatched: recordsToProcess.length,
         matchedCases,
         actionsExecuted,
         blockedActions,
@@ -381,9 +458,11 @@ export async function registerRoutes(
         userRole: bot.createdBy,
         botId: bot.id,
         botName: bot.name,
+        botRole: bot.scope?.role || "Support",
+        objectType,
         action: "run_executed",
         outcome: status === "success" ? "Success" : status === "partial" ? "Partial" : "Failed",
-        details: `Scanned ${allCases.length}, Selected ${casesToProcess.length}, Matched ${matchedCases} cases, ${actionsExecuted} actions executed`,
+        details: `Scanned ${allRecords.length}, Selected ${recordsToProcess.length}, Matched ${matchedCases} ${objectType}s, ${actionsExecuted} actions executed`,
         version: bot.version,
       });
       

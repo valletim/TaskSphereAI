@@ -153,9 +153,7 @@ export default function CreateBot() {
 
   useEffect(() => {
     const validObjects = ROLE_OBJECT_MAP[selectedRole] || ["Case"];
-    if (!validObjects.includes(selectedObjectType)) {
-      setSelectedObjectType(validObjects[0]);
-    }
+    setSelectedObjectType(validObjects[0]);
     setSelectedTemplate(null);
   }, [selectedRole]);
 

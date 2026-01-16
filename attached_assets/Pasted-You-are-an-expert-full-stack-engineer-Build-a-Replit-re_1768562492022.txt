@@ -1,0 +1,72 @@
+You are an expert full stack engineer. Build a Replit-ready web app prototype called "AutoFlow AI" for an internal hackathon.
+
+Goal
+Create a clickable prototype that demonstrates an AI-powered, low-code automation platform for LinkedIn Support Ops. The app should let a user (Support Lead) type a natural-language automation request, convert it into a structured workflow, validate it against guardrails, and simulate running it on mock cases. This is a prototype only: use mock data only, no PII, no production integrations.
+
+Tech Stack (Replit friendly)
+- Frontend: React + Vite
+- Backend: Node.js + Express
+- Data: In-memory arrays or a small JSON file
+- AI: Use a simple rules-based parser by default. If an OPENAI_API_KEY exists in env, optionally enhance parsing using OpenAI, but ensure the app works without any key.
+- Styling: Tailwind (or simple CSS) for a clean UI
+
+Core Pages
+1) Dashboard
+- Header: AutoFlow AI + tagline “Build, Deploy, and Fix in Minutes. Not Weeks.”
+- Cards: “Create Bot”, “Bot Library”, “Runs”, “Governance”
+- Quick stats (mock): bots created, active bots, runs today, success rate
+
+2) Create Bot (Wizard)
+Step A: Natural Language Intent
+- Textarea: “Describe the bot”
+- Example buttons that fill input:
+  - “When case type is Provisioning and error code is E123, attach KB KB-1001, add internal note, and close the case.”
+  - “If case contains keyword ‘refund delay’, assign to Premium queue and notify Slack channel #ops.”
+  - “For bug ‘LoginAsAdmin failing’, tag incident, attach KB KB-2210, and escalate to TSM.”
+
+Step B: AI Translate (Generate Workflow)
+- Show structured workflow as editable JSON/YAML-like format:
+  - trigger: conditions (caseType, errorCode, keywords, product)
+  - actions: attachKB, addNote, assignQueue, notifyChannel, closeCase, escalate
+  - safeguards: allowedActions, roleRequired, maxCasesPerRun, expirationDate
+- Include a “Regenerate” button
+
+Step C: Guardrails Validation
+- Enforce rules:
+  - Only allowed actions from a whitelist
+  - Require role “Lead” for closeCase and escalate
+  - Disallow unknown connectors
+  - Enforce rate limit: max 50 cases per run
+  - Require an expiry date for “incident bots”
+- Show validation results with clear errors/warnings and how to fix
+
+Step D: Connectors (Mock)
+- Dropdown multi-select connectors: Dynamics, Salesforce, Oracle, CSP, Inspector, JAM
+- These are mock only, but should display as “Connected (Simulated)”
+
+Step E: Save Bot
+- Bot has: name, description, workflow, status (draft/active), createdBy, createdAt, expiresAt
+
+3) Bot Library
+- Table of bots with search/filter (status, connector)
+- Actions: View, Activate/Deactivate, Duplicate, Delete
+
+4) Bot Detail
+- Show workflow, guardrails, audit log (mock)
+- Buttons: “Run Simulation”, “View Recent Runs”
+
+5) Run Simulation
+- Mock case dataset (20–50 cases) with fields: caseId (synthetic), caseType, errorCode, keywords, product, priority, region
+- Let user select a bot and run it against mock cases
+- Show which cases matched trigger and what actions would be taken
+- Show run summary: matched count, actions executed, blocked actions (if any), success/fail
+- Save run history
+
+6) Governance / Audit
+- Audit log entries for: bot created, edited, activated, run executed
+- Each entry includes timestamp, user role, botId, action, outcome
+
+Backend Requirements (Express)
+Implement REST endpoints:
+- GET /api/stats
+- GE

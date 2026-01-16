@@ -1,8 +1,10 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertBotSchema, workflowSchema } from "@shared/schema";
+import { insertBotSchema, workflowSchema, selectorSchema, botSchema } from "@shared/schema";
 import { z } from "zod";
+
+const updateBotSchema = botSchema.partial().omit({ id: true, createdAt: true, version: true });
 
 export async function registerRoutes(
   httpServer: Server,
@@ -52,6 +54,7 @@ export async function registerRoutes(
         action: "bot_created",
         outcome: "Success",
         details: `Bot "${bot.name}" created`,
+        version: 1,
       });
       
       res.status(201).json(bot);
@@ -83,8 +86,50 @@ export async function registerRoutes(
           action,
           outcome: "Success",
           details: `Bot status changed to ${updates.status}`,
+          version: updated?.version,
         });
       }
+      
+      res.json(updated);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update bot" });
+    }
+  });
+
+  app.put("/api/bots/:id", async (req, res) => {
+    try {
+      const bot = await storage.getBot(req.params.id);
+      if (!bot) {
+        return res.status(404).json({ error: "Bot not found" });
+      }
+      
+      const parsed = updateBotSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors });
+      }
+      
+      const updates = parsed.data;
+      const updated = await storage.updateBot(req.params.id, updates);
+      
+      const changedFields: string[] = [];
+      if (updates.name && updates.name !== bot.name) changedFields.push("name");
+      if (updates.description && updates.description !== bot.description) changedFields.push("description");
+      if (updates.workflow) changedFields.push("workflow");
+      if (updates.selector) changedFields.push("selector");
+      if (updates.connectors) changedFields.push("connectors");
+      if (updates.expiresAt) changedFields.push("expiresAt");
+      if (updates.status && updates.status !== bot.status) changedFields.push("status");
+      
+      await storage.createAuditLog({
+        timestamp: new Date().toISOString(),
+        userRole: bot.createdBy,
+        botId: bot.id,
+        botName: updated?.name || bot.name,
+        action: "bot_edited",
+        outcome: "Success",
+        details: `Bot edited: ${changedFields.join(", ")} (v${bot.version} -> v${updated?.version})`,
+        version: updated?.version,
+      });
       
       res.json(updated);
     } catch (error) {
@@ -109,6 +154,7 @@ export async function registerRoutes(
         action: "bot_deleted",
         outcome: "Success",
         details: `Bot "${bot.name}" deleted`,
+        version: bot.version,
       });
       
       res.status(204).send();
@@ -132,6 +178,7 @@ export async function registerRoutes(
         action: "bot_created",
         outcome: "Success",
         details: `Bot duplicated from original`,
+        version: 1,
       });
       
       res.status(201).json(duplicate);
@@ -189,6 +236,28 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/preview-cases", async (req, res) => {
+    try {
+      const { selector } = req.body;
+      if (!selector) {
+        const allCases = await storage.getMockCases();
+        return res.json({ count: allCases.length, total: allCases.length });
+      }
+      
+      const parsed = selectorSchema.safeParse(selector);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors });
+      }
+      
+      const allCases = await storage.getMockCases();
+      const { cases: filteredCases } = await storage.getFilteredCases(parsed.data);
+      
+      res.json({ count: filteredCases.length, total: allCases.length });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to preview cases" });
+    }
+  });
+
   app.get("/api/runs", async (req, res) => {
     try {
       const botId = req.query.botId as string | undefined;
@@ -211,10 +280,21 @@ export async function registerRoutes(
         return res.status(404).json({ error: "Bot not found" });
       }
       
-      const cases = await storage.getMockCases();
+      const allCases = await storage.getMockCases();
+      
+      let casesToProcess = allCases;
+      let matchDetailsFromSelector = new Map<string, string[]>();
+      
+      if (bot.selector) {
+        const { cases: filtered, matchDetails } = await storage.getFilteredCases(bot.selector);
+        casesToProcess = filtered;
+        matchDetailsFromSelector = matchDetails;
+      }
+      
       const details: Array<{
         caseId: string;
         matched: boolean;
+        matchedRules?: string[];
         actionsApplied: string[];
         blocked?: string[];
       }> = [];
@@ -223,7 +303,7 @@ export async function registerRoutes(
       let actionsExecuted = 0;
       let blockedActions = 0;
       
-      for (const c of cases) {
+      for (const c of casesToProcess) {
         let matched = true;
         const trigger = bot.workflow.trigger;
         
@@ -246,6 +326,8 @@ export async function registerRoutes(
           matched = false;
         }
         
+        const selectorRules = matchDetailsFromSelector.get(c.caseId) || [];
+        
         if (matched) {
           matchedCases++;
           const appliedActions: string[] = [];
@@ -264,6 +346,7 @@ export async function registerRoutes(
           details.push({
             caseId: c.caseId,
             matched: true,
+            matchedRules: selectorRules.length > 0 ? selectorRules : undefined,
             actionsApplied: appliedActions,
             blocked: blockedList.length > 0 ? blockedList : undefined,
           });
@@ -271,6 +354,7 @@ export async function registerRoutes(
           details.push({
             caseId: c.caseId,
             matched: false,
+            matchedRules: selectorRules.length > 0 ? selectorRules : undefined,
             actionsApplied: [],
           });
         }
@@ -282,7 +366,9 @@ export async function registerRoutes(
         botId,
         botName: bot.name,
         executedAt: new Date().toISOString(),
-        totalCases: cases.length,
+        totalCases: casesToProcess.length,
+        totalScanned: allCases.length,
+        totalMatched: casesToProcess.length,
         matchedCases,
         actionsExecuted,
         blockedActions,
@@ -297,7 +383,8 @@ export async function registerRoutes(
         botName: bot.name,
         action: "run_executed",
         outcome: status === "success" ? "Success" : status === "partial" ? "Partial" : "Failed",
-        details: `Matched ${matchedCases}/${cases.length} cases, ${actionsExecuted} actions executed`,
+        details: `Scanned ${allCases.length}, Selected ${casesToProcess.length}, Matched ${matchedCases} cases, ${actionsExecuted} actions executed`,
+        version: bot.version,
       });
       
       res.json(run);

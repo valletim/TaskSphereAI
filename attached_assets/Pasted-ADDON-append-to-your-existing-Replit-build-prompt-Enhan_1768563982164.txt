@@ -1,0 +1,84 @@
+ADDON (append to your existing Replit build prompt)
+
+Enhance the AutoFlow AI prototype with:
+
+1) Bot Editing (post-creation)
+- Users must be able to edit an existing bot after creation.
+- Editable fields: bot name, description, workflow (triggers/actions/safeguards), case selection logic, expiry date, and status (draft/active/inactive).
+- Implement simple versioning: increment bot.version on every save (e.g., 1, 2, 3).
+- Write an audit log entry for create/edit/activate/deactivate actions, including timestamp, userRole, botId, action, version, outcome.
+
+2) Case Selection Logic (Bot View Builder)
+Add a “Case Selection Builder” section in BOTH Create Bot and Edit Bot flows. This defines how the bot selects/pulls cases for its view/run. Support three selection modes that can be used individually or combined using AND/OR logic:
+
+A) Keywords-Based Selection
+- Fields:
+  - includeKeywords: string[]
+  - excludeKeywords: string[]
+  - matchType: "contains" | "exact" | "startsWith"
+  - operator: "AND" | "OR"
+- Matching should apply to mock case fields: subject and description.
+- Example:
+  - includeKeywords: ["refund delay","billing"]
+  - excludeKeywords: ["test"]
+  - matchType: "contains"
+  - operator: "OR"
+
+B) Case Categorization-Based Selection
+- Provide dropdown/multi-select filters for mock case fields:
+  - productFamily, issueType, subIssueType, caseOrigin, queue, segment, region, priority
+- Allow multiple values per field.
+- Allow grouping operator: "AND" | "OR" between different fields.
+- Example:
+  - productFamily=["Recruiter"], issueType=["Provisioning"], priority=["P0","P1"], operator="AND"
+
+C) Intent-Based Selection (simulated AI intent)
+- Mock intent labels: "Provisioning Issue", "Refund", "Access/Login", "Job Posting", "Contract", "Billing"
+- Fields:
+  - intentLabel: string
+  - minConfidence: number (0.0 to 1.0)
+- Match against mock case fields: detectedIntent and intentConfidence.
+- Example:
+  - intentLabel="Provisioning Issue", minConfidence=0.75
+
+3) Execution and Simulation Requirements
+- Store the selection rules under bot.selector.
+- During Run Simulation, ONLY process cases that match the bot.selector rules.
+- Show simulation diagnostics:
+  - totalScanned, totalMatched
+  - per-case: matched=true/false, and which rule(s) matched (keywords/categorization/intent)
+  - run summary: actions executed, blocked actions, success/fail
+- Add a live “Preview matched cases count” in the Case Selection Builder UI as the user edits filters.
+
+4) API Changes (Express)
+- PUT /api/bots/:id must support editing (including selector updates) and increment version.
+- POST /api/runs/simulate must accept botId and apply selector filtering before triggers/actions.
+- GET /api/audit must include edit/version entries.
+
+5) Schema Example (must match in code)
+bot.selector = {
+  mode: "keywords" | "categorization" | "intent" | "combined",
+  keywords: {
+    include: string[],
+    exclude: string[],
+    matchType: "contains" | "exact" | "startsWith",
+    operator: "AND" | "OR"
+  },
+  categorization: {
+    productFamily: string[],
+    issueType: string[],
+    subIssueType: string[],
+    caseOrigin: string[],
+    queue: string[],
+    segment: string[],
+    region: string[],
+    priority: string[],
+    operator: "AND" | "OR"
+  },
+  intent: {
+    label: string,
+    minConfidence: number
+  }
+}
+
+Note: Use only mock data. No PII. No production integrations. The app must run on Replit without any API keys.

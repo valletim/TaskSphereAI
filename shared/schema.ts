@@ -1,5 +1,37 @@
 import { z } from "zod";
 
+// Case Selector schemas for bot view builder
+export const keywordsSelectorSchema = z.object({
+  include: z.array(z.string()).default([]),
+  exclude: z.array(z.string()).default([]),
+  matchType: z.enum(["contains", "exact", "startsWith"]).default("contains"),
+  operator: z.enum(["AND", "OR"]).default("OR"),
+});
+
+export const categorizationSelectorSchema = z.object({
+  productFamily: z.array(z.string()).default([]),
+  issueType: z.array(z.string()).default([]),
+  subIssueType: z.array(z.string()).default([]),
+  caseOrigin: z.array(z.string()).default([]),
+  queue: z.array(z.string()).default([]),
+  segment: z.array(z.string()).default([]),
+  region: z.array(z.string()).default([]),
+  priority: z.array(z.string()).default([]),
+  operator: z.enum(["AND", "OR"]).default("AND"),
+});
+
+export const intentSelectorSchema = z.object({
+  label: z.string().default(""),
+  minConfidence: z.number().min(0).max(1).default(0.5),
+});
+
+export const selectorSchema = z.object({
+  mode: z.enum(["keywords", "categorization", "intent", "combined"]).default("keywords"),
+  keywords: keywordsSelectorSchema.optional(),
+  categorization: categorizationSelectorSchema.optional(),
+  intent: intentSelectorSchema.optional(),
+});
+
 // Workflow trigger conditions
 export const triggerSchema = z.object({
   caseType: z.string().optional(),
@@ -39,39 +71,54 @@ export const workflowSchema = z.object({
   safeguards: safeguardsSchema,
 });
 
-// Bot schema
+// Bot schema with selector and version
 export const botSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string(),
   workflow: workflowSchema,
+  selector: selectorSchema.optional(),
   status: z.enum(["draft", "active", "inactive"]),
   connectors: z.array(z.string()),
   createdBy: z.string(),
   createdAt: z.string(),
+  updatedAt: z.string().optional(),
   expiresAt: z.string().optional(),
+  version: z.number().default(1),
 });
 
-export const insertBotSchema = botSchema.omit({ id: true, createdAt: true });
+export const insertBotSchema = botSchema.omit({ id: true, createdAt: true, version: true, updatedAt: true });
 
-// Mock case for simulation
+// Enhanced mock case for simulation with categorization and intent fields
 export const mockCaseSchema = z.object({
   caseId: z.string(),
+  subject: z.string(),
+  description: z.string(),
   caseType: z.string(),
   errorCode: z.string(),
   keywords: z.array(z.string()),
   product: z.string(),
   priority: z.string(),
   region: z.string(),
+  productFamily: z.string(),
+  issueType: z.string(),
+  subIssueType: z.string(),
+  caseOrigin: z.string(),
+  queue: z.string(),
+  segment: z.string(),
+  detectedIntent: z.string(),
+  intentConfidence: z.number(),
 });
 
-// Run result
+// Run result with selector matching details
 export const runResultSchema = z.object({
   id: z.string(),
   botId: z.string(),
   botName: z.string(),
   executedAt: z.string(),
   totalCases: z.number(),
+  totalScanned: z.number().optional(),
+  totalMatched: z.number().optional(),
   matchedCases: z.number(),
   actionsExecuted: z.number(),
   blockedActions: z.number(),
@@ -79,12 +126,13 @@ export const runResultSchema = z.object({
   details: z.array(z.object({
     caseId: z.string(),
     matched: z.boolean(),
+    matchedRules: z.array(z.string()).optional(),
     actionsApplied: z.array(z.string()),
     blocked: z.array(z.string()).optional(),
   })),
 });
 
-// Audit log entry
+// Audit log entry with version tracking
 export const auditLogSchema = z.object({
   id: z.string(),
   timestamp: z.string(),
@@ -101,6 +149,7 @@ export const auditLogSchema = z.object({
   ]),
   outcome: z.string(),
   details: z.string().optional(),
+  version: z.number().optional(),
 });
 
 // Validation result
@@ -123,6 +172,10 @@ export const statsSchema = z.object({
 });
 
 // Types
+export type KeywordsSelector = z.infer<typeof keywordsSelectorSchema>;
+export type CategorizationSelector = z.infer<typeof categorizationSelectorSchema>;
+export type IntentSelector = z.infer<typeof intentSelectorSchema>;
+export type Selector = z.infer<typeof selectorSchema>;
 export type Trigger = z.infer<typeof triggerSchema>;
 export type Action = z.infer<typeof actionSchema>;
 export type Safeguards = z.infer<typeof safeguardsSchema>;
@@ -158,3 +211,14 @@ export const ALLOWED_ACTIONS = [
 
 // Actions requiring Lead role
 export const LEAD_REQUIRED_ACTIONS = ["closeCase", "escalate"] as const;
+
+// Selector options for dropdowns
+export const PRODUCT_FAMILIES = ["Recruiter", "Sales Navigator", "Learning", "Marketing", "Ads", "Premium"] as const;
+export const ISSUE_TYPES = ["Provisioning", "Access/Login", "Billing", "Technical", "Feature Request", "Integration"] as const;
+export const SUB_ISSUE_TYPES = ["Setup", "Permissions", "Sync", "API", "Data", "Performance"] as const;
+export const CASE_ORIGINS = ["Web", "Email", "Phone", "Chat", "API", "Social"] as const;
+export const QUEUES = ["Tier1", "Tier2", "Tier3", "Escalation", "Billing", "Technical"] as const;
+export const SEGMENTS = ["Enterprise", "Mid-Market", "SMB", "Individual"] as const;
+export const REGIONS = ["AMER", "EMEA", "APAC", "LATAM"] as const;
+export const PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
+export const INTENT_LABELS = ["Provisioning Issue", "Refund", "Access/Login", "Job Posting", "Contract", "Billing"] as const;

@@ -7,9 +7,22 @@ import type {
   AuditLog, 
   Stats,
   Workflow,
-  ValidationResult 
+  ValidationResult,
+  Selector
 } from "@shared/schema";
-import { ALLOWED_ACTIONS, LEAD_REQUIRED_ACTIONS } from "@shared/schema";
+import { 
+  ALLOWED_ACTIONS, 
+  LEAD_REQUIRED_ACTIONS,
+  PRODUCT_FAMILIES,
+  ISSUE_TYPES,
+  SUB_ISSUE_TYPES,
+  CASE_ORIGINS,
+  QUEUES,
+  SEGMENTS,
+  REGIONS,
+  PRIORITIES,
+  INTENT_LABELS
+} from "@shared/schema";
 
 export interface IStorage {
   getStats(): Promise<Stats>;
@@ -20,6 +33,7 @@ export interface IStorage {
   deleteBot(id: string): Promise<boolean>;
   duplicateBot(id: string): Promise<Bot | undefined>;
   getMockCases(): Promise<MockCase[]>;
+  getFilteredCases(selector: Selector): Promise<{cases: MockCase[], matchDetails: Map<string, string[]>}>;
   getRuns(botId?: string): Promise<RunResult[]>;
   createRun(run: Omit<RunResult, "id">): Promise<RunResult>;
   getAuditLogs(botId?: string): Promise<AuditLog[]>;
@@ -43,30 +57,65 @@ export class MemStorage implements IStorage {
   }
 
   private generateMockCases(): MockCase[] {
+    const subjects = [
+      "Refund delay for subscription",
+      "LoginAsAdmin failing for new user",
+      "API integration error with CRM",
+      "Provisioning stuck at 50%",
+      "Billing discrepancy on invoice",
+      "Access denied to admin panel",
+      "Job posting not visible",
+      "Contract renewal question",
+      "Unable to sync contacts",
+      "Performance issues with dashboard"
+    ];
+    
+    const descriptions = [
+      "Customer reports waiting over 30 days for refund processing. Payment was cancelled but no refund issued.",
+      "User cannot access LoginAsAdmin feature despite having proper permissions. Error code E123 displayed.",
+      "API calls returning 500 errors when syncing data to Salesforce. Started after recent update.",
+      "Account provisioning process stuck. Progress bar shows 50% for over 24 hours.",
+      "Invoice shows charges for cancelled subscription. Customer requesting immediate correction.",
+      "Admin user locked out after password reset. Access denied error on all admin pages.",
+      "Job posting created 3 days ago not appearing in search results. Urgent hiring need.",
+      "Enterprise contract expiring in 30 days. Customer wants to discuss renewal terms.",
+      "Contact sync between CRM and LinkedIn failing silently. No error messages shown.",
+      "Dashboard loading time exceeds 30 seconds. Multiple users reporting same issue."
+    ];
+
     const caseTypes = ["Provisioning", "Billing", "Technical", "Access", "Integration"];
     const errorCodes = ["E123", "E456", "E789", "E101", "E202", "E303"];
-    const keywords = [
-      ["refund delay", "payment"],
-      ["LoginAsAdmin failing", "authentication"],
-      ["API error", "integration"],
-      ["provisioning stuck", "setup"],
-      ["billing discrepancy", "invoice"],
-      ["access denied", "permissions"]
+    const keywordSets = [
+      ["refund delay", "payment", "billing"],
+      ["LoginAsAdmin failing", "authentication", "access"],
+      ["API error", "integration", "sync"],
+      ["provisioning stuck", "setup", "onboarding"],
+      ["billing discrepancy", "invoice", "charges"],
+      ["access denied", "permissions", "login"]
     ];
     const products = ["LinkedIn Sales Navigator", "LinkedIn Recruiter", "LinkedIn Learning", "LinkedIn Ads", "LinkedIn Premium"];
-    const priorities = ["High", "Medium", "Low"];
-    const regions = ["AMER", "EMEA", "APAC", "LATAM"];
 
     const cases: MockCase[] = [];
     for (let i = 1; i <= 30; i++) {
+      const idx = (i - 1) % 10;
       cases.push({
         caseId: `CASE-${String(i).padStart(5, "0")}`,
+        subject: subjects[idx],
+        description: descriptions[idx],
         caseType: caseTypes[Math.floor(Math.random() * caseTypes.length)],
         errorCode: errorCodes[Math.floor(Math.random() * errorCodes.length)],
-        keywords: keywords[Math.floor(Math.random() * keywords.length)],
+        keywords: keywordSets[Math.floor(Math.random() * keywordSets.length)],
         product: products[Math.floor(Math.random() * products.length)],
-        priority: priorities[Math.floor(Math.random() * priorities.length)],
-        region: regions[Math.floor(Math.random() * regions.length)],
+        priority: PRIORITIES[Math.floor(Math.random() * PRIORITIES.length)],
+        region: REGIONS[Math.floor(Math.random() * REGIONS.length)],
+        productFamily: PRODUCT_FAMILIES[Math.floor(Math.random() * PRODUCT_FAMILIES.length)],
+        issueType: ISSUE_TYPES[Math.floor(Math.random() * ISSUE_TYPES.length)],
+        subIssueType: SUB_ISSUE_TYPES[Math.floor(Math.random() * SUB_ISSUE_TYPES.length)],
+        caseOrigin: CASE_ORIGINS[Math.floor(Math.random() * CASE_ORIGINS.length)],
+        queue: QUEUES[Math.floor(Math.random() * QUEUES.length)],
+        segment: SEGMENTS[Math.floor(Math.random() * SEGMENTS.length)],
+        detectedIntent: INTENT_LABELS[Math.floor(Math.random() * INTENT_LABELS.length)],
+        intentConfidence: Math.round((0.5 + Math.random() * 0.5) * 100) / 100,
       });
     }
     return cases;
@@ -93,10 +142,31 @@ export class MemStorage implements IStorage {
           maxCasesPerRun: 50,
         },
       },
+      selector: {
+        mode: "combined",
+        keywords: {
+          include: ["provisioning", "setup"],
+          exclude: ["test"],
+          matchType: "contains",
+          operator: "OR",
+        },
+        categorization: {
+          productFamily: [],
+          issueType: ["Provisioning"],
+          subIssueType: [],
+          caseOrigin: [],
+          queue: [],
+          segment: [],
+          region: [],
+          priority: ["P0", "P1"],
+          operator: "AND",
+        },
+      },
       status: "active",
       connectors: ["Dynamics", "Salesforce"],
       createdBy: "Lead",
       createdAt: new Date().toISOString(),
+      version: 1,
     };
     this.bots.set(sampleBot.id, sampleBot);
 
@@ -109,6 +179,7 @@ export class MemStorage implements IStorage {
       action: "bot_created",
       outcome: "Success",
       details: "Initial bot created",
+      version: 1,
     });
   }
 
@@ -143,6 +214,7 @@ export class MemStorage implements IStorage {
       ...insertBot,
       id,
       createdAt: new Date().toISOString(),
+      version: 1,
     };
     this.bots.set(id, bot);
     return bot;
@@ -151,7 +223,14 @@ export class MemStorage implements IStorage {
   async updateBot(id: string, updates: Partial<Bot>): Promise<Bot | undefined> {
     const bot = this.bots.get(id);
     if (!bot) return undefined;
-    const updated = { ...bot, ...updates };
+    
+    const newVersion = (bot.version || 1) + 1;
+    const updated: Bot = { 
+      ...bot, 
+      ...updates, 
+      version: newVersion,
+      updatedAt: new Date().toISOString(),
+    };
     this.bots.set(id, updated);
     return updated;
   }
@@ -170,6 +249,7 @@ export class MemStorage implements IStorage {
       name: `${original.name} (Copy)`,
       status: "draft",
       createdAt: new Date().toISOString(),
+      version: 1,
     };
     this.bots.set(newId, duplicate);
     return duplicate;
@@ -177,6 +257,126 @@ export class MemStorage implements IStorage {
 
   async getMockCases(): Promise<MockCase[]> {
     return this.mockCases;
+  }
+
+  async getFilteredCases(selector: Selector): Promise<{cases: MockCase[], matchDetails: Map<string, string[]>}> {
+    const matchDetails = new Map<string, string[]>();
+    
+    const filteredCases = this.mockCases.filter(c => {
+      const rules: string[] = [];
+      let keywordsMatch = true;
+      let categorizationMatch = true;
+      let intentMatch = true;
+
+      if (selector.mode === "keywords" || selector.mode === "combined") {
+        if (selector.keywords) {
+          keywordsMatch = this.matchKeywords(c, selector.keywords, rules);
+        }
+      }
+
+      if (selector.mode === "categorization" || selector.mode === "combined") {
+        if (selector.categorization) {
+          categorizationMatch = this.matchCategorization(c, selector.categorization, rules);
+        }
+      }
+
+      if (selector.mode === "intent" || selector.mode === "combined") {
+        if (selector.intent && selector.intent.label) {
+          intentMatch = this.matchIntent(c, selector.intent, rules);
+        }
+      }
+
+      let matches = false;
+      if (selector.mode === "keywords") {
+        matches = keywordsMatch;
+      } else if (selector.mode === "categorization") {
+        matches = categorizationMatch;
+      } else if (selector.mode === "intent") {
+        matches = intentMatch;
+      } else if (selector.mode === "combined") {
+        matches = keywordsMatch || categorizationMatch || intentMatch;
+      }
+
+      if (matches && rules.length > 0) {
+        matchDetails.set(c.caseId, rules);
+      }
+
+      return matches;
+    });
+
+    return { cases: filteredCases, matchDetails };
+  }
+
+  private matchKeywords(c: MockCase, kw: NonNullable<Selector["keywords"]>, rules: string[]): boolean {
+    const searchText = `${c.subject} ${c.description}`.toLowerCase();
+    
+    const includeMatches = kw.include.length === 0 || kw.include.some(keyword => {
+      const lowerKeyword = keyword.toLowerCase();
+      if (kw.matchType === "exact") {
+        return searchText.split(/\s+/).includes(lowerKeyword);
+      } else if (kw.matchType === "startsWith") {
+        return searchText.split(/\s+/).some(word => word.startsWith(lowerKeyword));
+      }
+      return searchText.includes(lowerKeyword);
+    });
+
+    const excludeMatches = kw.exclude.length > 0 && kw.exclude.some(keyword => {
+      const lowerKeyword = keyword.toLowerCase();
+      return searchText.includes(lowerKeyword);
+    });
+
+    if (includeMatches && !excludeMatches) {
+      rules.push("keywords");
+      return true;
+    }
+    return kw.include.length === 0 && kw.exclude.length === 0;
+  }
+
+  private matchCategorization(c: MockCase, cat: NonNullable<Selector["categorization"]>, rules: string[]): boolean {
+    const checks: boolean[] = [];
+
+    if (cat.productFamily.length > 0) {
+      checks.push(cat.productFamily.includes(c.productFamily));
+    }
+    if (cat.issueType.length > 0) {
+      checks.push(cat.issueType.includes(c.issueType));
+    }
+    if (cat.subIssueType.length > 0) {
+      checks.push(cat.subIssueType.includes(c.subIssueType));
+    }
+    if (cat.caseOrigin.length > 0) {
+      checks.push(cat.caseOrigin.includes(c.caseOrigin));
+    }
+    if (cat.queue.length > 0) {
+      checks.push(cat.queue.includes(c.queue));
+    }
+    if (cat.segment.length > 0) {
+      checks.push(cat.segment.includes(c.segment));
+    }
+    if (cat.region.length > 0) {
+      checks.push(cat.region.includes(c.region));
+    }
+    if (cat.priority.length > 0) {
+      checks.push(cat.priority.includes(c.priority));
+    }
+
+    if (checks.length === 0) return true;
+
+    const matches = cat.operator === "AND" ? checks.every(Boolean) : checks.some(Boolean);
+    if (matches) {
+      rules.push("categorization");
+    }
+    return matches;
+  }
+
+  private matchIntent(c: MockCase, intent: NonNullable<Selector["intent"]>, rules: string[]): boolean {
+    if (!intent.label) return true;
+    
+    const matches = c.detectedIntent === intent.label && c.intentConfidence >= intent.minConfidence;
+    if (matches) {
+      rules.push("intent");
+    }
+    return matches;
   }
 
   async getRuns(botId?: string): Promise<RunResult[]> {
@@ -283,7 +483,7 @@ export class MemStorage implements IStorage {
 
     const hasIncidentTag = actions.some(a => a.type === "tagIncident");
     const needsLead = actions.some(a => 
-      LEAD_REQUIRED_ACTIONS.includes(a.type as any)
+      LEAD_REQUIRED_ACTIONS.includes(a.type as typeof LEAD_REQUIRED_ACTIONS[number])
     );
 
     return {
@@ -304,7 +504,7 @@ export class MemStorage implements IStorage {
     const errors: ValidationResult["errors"] = [];
 
     for (const action of workflow.actions) {
-      if (!ALLOWED_ACTIONS.includes(action.type as any)) {
+      if (!ALLOWED_ACTIONS.includes(action.type as typeof ALLOWED_ACTIONS[number])) {
         errors.push({
           code: "UNKNOWN_ACTION",
           message: `Unknown action type: ${action.type}`,
@@ -315,7 +515,7 @@ export class MemStorage implements IStorage {
     }
 
     const needsLead = workflow.actions.some(a => 
-      LEAD_REQUIRED_ACTIONS.includes(a.type as any)
+      LEAD_REQUIRED_ACTIONS.includes(a.type as typeof LEAD_REQUIRED_ACTIONS[number])
     );
     if (needsLead && userRole !== "Lead") {
       errors.push({

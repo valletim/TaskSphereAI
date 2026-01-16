@@ -80,7 +80,7 @@ function AppSidebar() {
               <Zap className="h-5 w-5 text-white" />
             </div>
             <div>
-              <span className="font-bold text-lg">AutoFlow AI</span>
+              <span className="font-bold text-lg">TaskSphere</span>
               <p className="text-xs text-sidebar-foreground/70">Automation Platform</p>
             </div>
           </div>

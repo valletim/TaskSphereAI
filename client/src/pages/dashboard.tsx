@@ -142,7 +142,7 @@ export default function Dashboard() {
                 <Zap className="h-6 w-6 text-white" />
               </div>
               <h1 className="text-3xl md:text-4xl font-bold text-white">
-                AutoFlow AI
+                TaskSphere
               </h1>
             </div>
             <p className="text-xl md:text-2xl text-white/90 font-medium mb-2">

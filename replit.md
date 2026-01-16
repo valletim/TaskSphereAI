@@ -1,4 +1,4 @@
-# AutoFlow AI
+# TaskSphere
 
 AI-powered, low-code automation platform for LinkedIn Support Ops. This is a hackathon prototype that lets users create automation bots using natural language.
 

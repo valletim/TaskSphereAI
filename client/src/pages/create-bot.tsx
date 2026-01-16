@@ -480,11 +480,14 @@ export default function CreateBot() {
                 <div className="p-4 rounded-lg bg-muted/50 space-y-2">
                   <p className="text-sm font-medium">Summary</p>
                   <div className="text-sm text-muted-foreground space-y-1">
-                    <p>Status: <Badge>Draft</Badge></p>
-                    <p>Created by: {userRole}</p>
-                    <p>Connectors: {selectedConnectors.length > 0 ? selectedConnectors.join(", ") : "None"}</p>
-                    <p>Case Selection: {selector.mode} mode</p>
-                    {expiresAt && <p>Expires: {new Date(expiresAt).toLocaleDateString()}</p>}
+                    <div className="flex items-center gap-2">
+                      <span>Status:</span>
+                      <Badge>Draft</Badge>
+                    </div>
+                    <div>Created by: {userRole}</div>
+                    <div>Connectors: {selectedConnectors.length > 0 ? selectedConnectors.join(", ") : "None"}</div>
+                    <div>Case Selection: {selector.mode} mode</div>
+                    {expiresAt && <div>Expires: {new Date(expiresAt).toLocaleDateString()}</div>}
                   </div>
                 </div>
               </div>

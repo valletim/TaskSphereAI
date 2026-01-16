@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { 
   Bot, 
@@ -12,13 +13,44 @@ import {
   Zap,
   CheckCircle2,
   TrendingUp,
-  ArrowRight
+  ArrowRight,
+  Bug,
+  Layers,
+  AlertTriangle,
+  Clock,
+  TrendingDown,
+  Calendar,
+  UserPlus,
+  MessageCircle,
+  Beaker
 } from "lucide-react";
-import type { Stats } from "@shared/schema";
+import type { Stats, BotTemplate } from "@shared/schema";
+
+const TEMPLATE_ICONS: Record<string, any> = {
+  Bug: Bug,
+  Layers: Layers,
+  AlertTriangle: AlertTriangle,
+  Clock: Clock,
+  TrendingDown: TrendingDown,
+  Calendar: Calendar,
+  UserPlus: UserPlus,
+  MessageCircle: MessageCircle,
+};
+
+const ROLE_COLORS: Record<string, string> = {
+  Support: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
+  Sales: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400",
+  CSM: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
+  SDR: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
+};
 
 export default function Dashboard() {
-  const { data: stats, isLoading } = useQuery<Stats>({
+  const { data: stats, isLoading: statsLoading } = useQuery<Stats>({
     queryKey: ["/api/stats"],
+  });
+
+  const { data: templates = [], isLoading: templatesLoading } = useQuery<BotTemplate[]>({
+    queryKey: ["/api/templates"],
   });
 
   const navCards = [
@@ -79,10 +111,29 @@ export default function Dashboard() {
     },
   ];
 
+  const groupedTemplates = templates.reduce((acc, template) => {
+    if (!acc[template.role]) {
+      acc[template.role] = [];
+    }
+    acc[template.role].push(template);
+    return acc;
+  }, {} as Record<string, BotTemplate[]>);
+
   return (
     <div className="flex-1 overflow-auto p-6 md:p-8">
       <div className="max-w-7xl mx-auto space-y-8">
-        {/* Hero Section */}
+        <div className="flex items-center gap-3 p-3 rounded-lg bg-amber-50 border border-amber-200 dark:bg-amber-900/20 dark:border-amber-800">
+          <Beaker className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
+          <div className="flex-1">
+            <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+              Prototype Mode - Using Mock Data
+            </p>
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              This hackathon demo uses simulated datasets for Cases (30), Opportunities (35), Leads (40), and Accounts (30).
+            </p>
+          </div>
+        </div>
+
         <div className="relative overflow-hidden rounded-lg bg-gradient-to-br from-blue-600 via-purple-600 to-indigo-700 p-8 md:p-12">
           <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wNSI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] opacity-50" />
           <div className="relative z-10">
@@ -98,8 +149,8 @@ export default function Dashboard() {
               Build, Deploy, and Fix in Minutes. Not Weeks.
             </p>
             <p className="text-white/70 max-w-2xl">
-              AI-powered automation platform for LinkedIn Support Ops. Create intelligent bots 
-              using natural language, validate against guardrails, and simulate runs on mock cases.
+              AI-powered automation platform for LinkedIn multi-role operations. Create intelligent bots 
+              for Support, Sales, CSM, and SDR teams using natural language.
             </p>
             <div className="mt-6">
               <Link href="/create-bot">
@@ -113,7 +164,6 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Stats Section */}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           {statCards.map((stat) => (
             <Card key={stat.title} className="hover-elevate">
@@ -124,7 +174,7 @@ export default function Dashboard() {
                 <stat.icon className={`h-5 w-5 ${stat.color}`} />
               </CardHeader>
               <CardContent>
-                {isLoading ? (
+                {statsLoading ? (
                   <Skeleton className="h-8 w-20" />
                 ) : (
                   <div className="text-3xl font-bold" data-testid={`text-stat-${stat.title.toLowerCase().replace(/\s/g, '-')}`}>
@@ -136,7 +186,6 @@ export default function Dashboard() {
           ))}
         </div>
 
-        {/* Navigation Cards */}
         <div className="grid gap-6 md:grid-cols-2">
           {navCards.map((card) => (
             <Link key={card.title} href={card.href}>
@@ -158,7 +207,59 @@ export default function Dashboard() {
           ))}
         </div>
 
-        {/* Quick Tips */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Zap className="h-5 w-5 text-primary" />
+              Quick Start Templates
+            </CardTitle>
+            <CardDescription>
+              Pre-built automation templates organized by role. Click to start with a template.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {templatesLoading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((i) => (
+                  <Skeleton key={i} className="h-32" />
+                ))}
+              </div>
+            ) : (
+              Object.entries(groupedTemplates).map(([role, roleTemplates]) => (
+                <div key={role} className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Badge className={ROLE_COLORS[role]}>{role}</Badge>
+                    <span className="text-sm text-muted-foreground">({roleTemplates.length} templates)</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {roleTemplates.map((template) => {
+                      const Icon = (template.icon && TEMPLATE_ICONS[template.icon]) || Zap;
+                      return (
+                        <Link key={template.id} href="/create-bot">
+                          <Card className="h-full cursor-pointer hover-elevate" data-testid={`template-tile-${template.id}`}>
+                            <CardContent className="p-4">
+                              <div className="flex items-start gap-3">
+                                <div className="p-2 rounded-md bg-muted shrink-0">
+                                  <Icon className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-medium text-sm">{template.name}</p>
+                                  <p className="text-xs text-muted-foreground line-clamp-2 mt-1">{template.description}</p>
+                                  <Badge variant="outline" className="mt-2 text-xs">{template.objectType}</Badge>
+                                </div>
+                              </div>
+                            </CardContent>
+                          </Card>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -170,7 +271,7 @@ export default function Dashboard() {
             <ul className="space-y-3 text-muted-foreground">
               <li className="flex items-start gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-600 text-sm font-medium dark:bg-blue-900/30 dark:text-blue-400">1</span>
-                <span>Describe your automation in natural language - our AI will convert it to a structured workflow</span>
+                <span>Select your role and object type, then describe your automation in natural language</span>
               </li>
               <li className="flex items-start gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-600 text-sm font-medium dark:bg-purple-900/30 dark:text-purple-400">2</span>
@@ -178,7 +279,7 @@ export default function Dashboard() {
               </li>
               <li className="flex items-start gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 text-sm font-medium dark:bg-emerald-900/30 dark:text-emerald-400">3</span>
-                <span>Connect to your systems and run simulations before going live</span>
+                <span>Define record selection criteria and run simulations before going live</span>
               </li>
             </ul>
           </CardContent>

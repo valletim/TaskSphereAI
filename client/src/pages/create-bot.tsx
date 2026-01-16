@@ -9,9 +9,16 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { CaseSelectionBuilder } from "@/components/case-selection-builder";
+import { RecordSelectionBuilder } from "@/components/record-selection-builder";
 import { 
   ArrowLeft, 
   ArrowRight, 
@@ -23,47 +30,91 @@ import {
   Info,
   Loader2,
   Zap,
-  Save
+  Save,
+  Bug,
+  Layers,
+  TrendingDown,
+  Calendar,
+  Clock,
+  UserPlus,
+  MessageCircle
 } from "lucide-react";
-import type { Workflow, ValidationResult, InsertBot, Selector } from "@shared/schema";
-import { CONNECTORS } from "@shared/schema";
+import type { Workflow, ValidationResult, InsertBot, Selector, ObjectType, BotTemplate, Role } from "@shared/schema";
+import { CONNECTORS, ROLES, OBJECT_TYPES } from "@shared/schema";
 
 const STEPS = [
-  { id: 1, title: "Intent", description: "Describe your automation" },
-  { id: 2, title: "Translate", description: "Generate workflow" },
-  { id: 3, title: "Validate", description: "Check guardrails" },
-  { id: 4, title: "Selection", description: "Define case filters" },
-  { id: 5, title: "Connect", description: "Select connectors" },
-  { id: 6, title: "Save", description: "Finalize bot" },
+  { id: 1, title: "Scope", description: "Choose role & object type" },
+  { id: 2, title: "Intent", description: "Describe your automation" },
+  { id: 3, title: "Translate", description: "Generate workflow" },
+  { id: 4, title: "Validate", description: "Check guardrails" },
+  { id: 5, title: "Selection", description: "Define record filters" },
+  { id: 6, title: "Connect", description: "Select connectors" },
+  { id: 7, title: "Save", description: "Finalize bot" },
 ];
 
-const EXAMPLE_PROMPTS = [
-  "When case type is Provisioning and error code is E123, attach KB KB-1001, add internal note, and close the case.",
-  "If case contains keyword 'refund delay', assign to Premium queue and notify Slack channel #ops.",
-  "For bug 'LoginAsAdmin failing', tag incident, attach KB KB-2210, and escalate to TSM.",
-];
+const ROLE_OBJECT_MAP: Record<string, ObjectType[]> = {
+  Support: ["Case"],
+  Sales: ["Opportunity", "Lead"],
+  CSM: ["Account", "Opportunity"],
+  SDR: ["Lead"],
+};
+
+const getExamplePrompts = (objectType: ObjectType): string[] => {
+  switch (objectType) {
+    case "Case":
+      return [
+        "When case type is Provisioning and error code is E123, attach KB KB-1001, add internal note, and close the case.",
+        "If case contains keyword 'refund delay', assign to Premium queue and notify Slack channel #ops.",
+        "For bug 'LoginAsAdmin failing', tag incident, attach KB KB-2210, and escalate to TSM.",
+      ];
+    case "Opportunity":
+      return [
+        "When opportunity is at risk and no activity in 14 days, create follow-up task and notify #sales-alerts.",
+        "For opportunities in Negotiation stage with high risk flag, send reminder email to owner.",
+        "If renewal date is within 30 days and stage is not Closed Won, escalate to manager.",
+      ];
+    case "Lead":
+      return [
+        "When new lead is created, send welcome email and create follow-up task for next day.",
+        "If lead has not been contacted in 48 hours, send reminder and update status to Nurturing.",
+        "For leads from Webinar source, assign to SDR queue and schedule intro call.",
+      ];
+    case "Account":
+      return [
+        "When health score drops below 40, flag as at-risk and notify CSM team.",
+        "For accounts approaching renewal, schedule QBR and send pre-renewal email.",
+        "If account tier is Enterprise and no activity in 30 days, create urgent follow-up task.",
+      ];
+    default:
+      return [];
+  }
+};
 
 const defaultSelector: Selector = {
   mode: "keywords",
   keywords: { include: [], exclude: [], matchType: "contains", operator: "OR" },
-  categorization: {
-    productFamily: [],
-    issueType: [],
-    subIssueType: [],
-    caseOrigin: [],
-    queue: [],
-    segment: [],
-    region: [],
-    priority: [],
-    operator: "AND",
-  },
+  categorization: { operator: "AND" },
   intent: { label: "", minConfidence: 0.5 },
+};
+
+const TEMPLATE_ICONS: Record<string, any> = {
+  Bug: Bug,
+  Layers: Layers,
+  AlertTriangle: AlertTriangle,
+  Clock: Clock,
+  TrendingDown: TrendingDown,
+  Calendar: Calendar,
+  UserPlus: UserPlus,
+  MessageCircle: MessageCircle,
 };
 
 export default function CreateBot() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [currentStep, setCurrentStep] = useState(1);
+  const [selectedRole, setSelectedRole] = useState<Role>("Support");
+  const [selectedObjectType, setSelectedObjectType] = useState<ObjectType>("Case");
+  const [selectedTemplate, setSelectedTemplate] = useState<BotTemplate | null>(null);
   const [intent, setIntent] = useState("");
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [workflowJson, setWorkflowJson] = useState("");
@@ -75,34 +126,48 @@ export default function CreateBot() {
   const [expiresAt, setExpiresAt] = useState("");
   const [userRole, setUserRole] = useState("Lead");
   const [previewCount, setPreviewCount] = useState<number | undefined>();
-  const [totalCases, setTotalCases] = useState<number | undefined>();
+  const [totalRecords, setTotalRecords] = useState<number | undefined>();
+
+  const { data: templates = [] } = useQuery<BotTemplate[]>({
+    queryKey: ["/api/templates"],
+  });
+
+  const filteredTemplates = templates.filter(t => t.role === selectedRole);
 
   const previewMutation = useMutation({
     mutationFn: async (sel: Selector) => {
-      const res = await apiRequest("POST", "/api/preview-cases", { selector: sel });
+      const res = await apiRequest("POST", "/api/preview-cases", { selector: sel, objectType: selectedObjectType });
       return res.json();
     },
     onSuccess: (data) => {
       setPreviewCount(data.count);
-      setTotalCases(data.total);
+      setTotalRecords(data.total);
     },
   });
 
   useEffect(() => {
-    if (currentStep === 4) {
+    if (currentStep === 5) {
       previewMutation.mutate(selector);
     }
   }, [selector, currentStep]);
 
+  useEffect(() => {
+    const validObjects = ROLE_OBJECT_MAP[selectedRole] || ["Case"];
+    if (!validObjects.includes(selectedObjectType)) {
+      setSelectedObjectType(validObjects[0]);
+    }
+    setSelectedTemplate(null);
+  }, [selectedRole]);
+
   const translateMutation = useMutation({
     mutationFn: async (prompt: string) => {
-      const res = await apiRequest("POST", "/api/translate", { prompt });
+      const res = await apiRequest("POST", "/api/translate", { prompt, objectType: selectedObjectType });
       return res.json();
     },
     onSuccess: (data) => {
       setWorkflow(data.workflow);
       setWorkflowJson(JSON.stringify(data.workflow, null, 2));
-      setCurrentStep(2);
+      setCurrentStep(3);
     },
     onError: () => {
       toast({ title: "Translation failed", description: "Please try again", variant: "destructive" });
@@ -111,12 +176,12 @@ export default function CreateBot() {
 
   const validateMutation = useMutation({
     mutationFn: async (wf: Workflow) => {
-      const res = await apiRequest("POST", "/api/validate", { workflow: wf, userRole });
+      const res = await apiRequest("POST", "/api/validate", { workflow: wf, userRole, objectType: selectedObjectType });
       return res.json();
     },
     onSuccess: (data) => {
       setValidation(data);
-      setCurrentStep(3);
+      setCurrentStep(4);
     },
     onError: () => {
       toast({ title: "Validation failed", description: "Please try again", variant: "destructive" });
@@ -174,6 +239,7 @@ export default function CreateBot() {
     const bot: InsertBot = {
       name: botName,
       description: botDescription || intent,
+      scope: { role: selectedRole, objectType: selectedObjectType },
       workflow,
       selector,
       status: "draft",
@@ -183,6 +249,22 @@ export default function CreateBot() {
     };
 
     saveMutation.mutate(bot);
+  };
+
+  const handleTemplateSelect = (template: BotTemplate) => {
+    setSelectedTemplate(template);
+    setSelectedObjectType(template.objectType);
+    setBotName(template.name);
+    setBotDescription(template.description);
+    if (template.defaultWorkflow) {
+      setWorkflow(template.defaultWorkflow);
+      setWorkflowJson(JSON.stringify(template.defaultWorkflow, null, 2));
+    }
+    if (template.defaultSelector) {
+      setSelector({ ...defaultSelector, ...template.defaultSelector });
+    }
+    setIntent(template.description);
+    setCurrentStep(2);
   };
 
   const toggleConnector = (connector: string) => {
@@ -195,17 +277,20 @@ export default function CreateBot() {
 
   const canProceed = () => {
     switch (currentStep) {
-      case 1: return intent.trim().length > 0;
-      case 2: return workflow !== null;
-      case 3: return validation?.valid === true;
-      case 4: return true;
+      case 1: return selectedRole && selectedObjectType;
+      case 2: return intent.trim().length > 0;
+      case 3: return workflow !== null;
+      case 4: return validation?.valid === true;
       case 5: return true;
-      case 6: return botName.trim().length > 0;
+      case 6: return true;
+      case 7: return botName.trim().length > 0;
       default: return false;
     }
   };
 
   const progress = (currentStep / STEPS.length) * 100;
+  const examplePrompts = getExamplePrompts(selectedObjectType);
+  const availableObjectTypes = ROLE_OBJECT_MAP[selectedRole] || ["Case"];
 
   return (
     <div className="flex-1 overflow-auto p-6 md:p-8">
@@ -216,17 +301,17 @@ export default function CreateBot() {
           </Button>
           <div>
             <h1 className="text-2xl font-bold">Create Bot</h1>
-            <p className="text-muted-foreground">Build your automation in 6 easy steps</p>
+            <p className="text-muted-foreground">Build your automation in {STEPS.length} easy steps</p>
           </div>
         </div>
 
         <div className="space-y-4">
           <Progress value={progress} className="h-2" />
-          <div className="flex justify-between">
+          <div className="flex justify-between overflow-x-auto pb-2">
             {STEPS.map((step) => (
               <div 
                 key={step.id}
-                className={`flex flex-col items-center gap-1 ${
+                className={`flex flex-col items-center gap-1 min-w-[60px] ${
                   step.id <= currentStep ? "text-foreground" : "text-muted-foreground"
                 }`}
               >
@@ -255,12 +340,90 @@ export default function CreateBot() {
           </CardHeader>
           <CardContent className="space-y-4">
             {currentStep === 1 && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Your Role</Label>
+                    <Select value={selectedRole} onValueChange={(v) => setSelectedRole(v as Role)}>
+                      <SelectTrigger data-testid="select-role">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ROLES.map((role) => (
+                          <SelectItem key={role} value={role}>{role}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Object Type</Label>
+                    <Select value={selectedObjectType} onValueChange={(v) => setSelectedObjectType(v as ObjectType)}>
+                      <SelectTrigger data-testid="select-object-type">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableObjectTypes.map((type) => (
+                          <SelectItem key={type} value={type}>{type}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {filteredTemplates.length > 0 && (
+                  <div className="space-y-3">
+                    <Label>Quick Start Templates</Label>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {filteredTemplates.map((template) => {
+                        const Icon = (template.icon && TEMPLATE_ICONS[template.icon]) || Sparkles;
+                        return (
+                          <div
+                            key={template.id}
+                            className={`p-4 rounded-lg border cursor-pointer transition-colors ${
+                              selectedTemplate?.id === template.id
+                                ? "border-primary bg-primary/5"
+                                : "border-border hover:border-muted-foreground/50"
+                            }`}
+                            onClick={() => handleTemplateSelect(template)}
+                            data-testid={`template-${template.id}`}
+                          >
+                            <div className="flex items-start gap-3">
+                              <div className="p-2 rounded-md bg-muted">
+                                <Icon className="h-5 w-5" />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="font-medium">{template.name}</p>
+                                <p className="text-sm text-muted-foreground line-clamp-2">{template.description}</p>
+                                <Badge variant="outline" className="mt-2">{template.objectType}</Badge>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-sm text-muted-foreground">
+                  Select a template to get started quickly, or continue to describe your automation from scratch.
+                </p>
+              </div>
+            )}
+
+            {currentStep === 2 && (
               <div className="space-y-4">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge variant="secondary">{selectedRole}</Badge>
+                  <Badge variant="outline">{selectedObjectType}</Badge>
+                  {selectedTemplate && (
+                    <Badge>Using template: {selectedTemplate.name}</Badge>
+                  )}
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="intent">Describe your automation</Label>
                   <Textarea
                     id="intent"
-                    placeholder="Describe what you want the bot to do..."
+                    placeholder={`Describe what you want the bot to do for ${selectedObjectType}s...`}
                     value={intent}
                     onChange={(e) => setIntent(e.target.value)}
                     className="min-h-32"
@@ -268,9 +431,9 @@ export default function CreateBot() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-sm text-muted-foreground">Quick examples</Label>
+                  <Label className="text-sm text-muted-foreground">Quick examples for {selectedObjectType}</Label>
                   <div className="flex flex-wrap gap-2">
-                    {EXAMPLE_PROMPTS.map((prompt, i) => (
+                    {examplePrompts.map((prompt, i) => (
                       <Button
                         key={i}
                         variant="outline"
@@ -287,7 +450,7 @@ export default function CreateBot() {
               </div>
             )}
 
-            {currentStep === 2 && (
+            {currentStep === 3 && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <Label>Generated Workflow</Label>
@@ -314,7 +477,7 @@ export default function CreateBot() {
               </div>
             )}
 
-            {currentStep === 3 && validation && (
+            {currentStep === 4 && validation && (
               <div className="space-y-4">
                 <div className={`flex items-center gap-3 p-4 rounded-lg ${
                   validation.valid 
@@ -388,7 +551,7 @@ export default function CreateBot() {
 
                 {!validation.valid && (
                   <div className="flex gap-2">
-                    <Button variant="outline" onClick={() => setCurrentStep(2)} data-testid="button-edit-workflow">
+                    <Button variant="outline" onClick={() => setCurrentStep(3)} data-testid="button-edit-workflow">
                       Edit Workflow
                     </Button>
                     <Button onClick={handleValidate} disabled={validateMutation.isPending} data-testid="button-revalidate">
@@ -400,16 +563,17 @@ export default function CreateBot() {
               </div>
             )}
 
-            {currentStep === 4 && (
-              <CaseSelectionBuilder
+            {currentStep === 5 && (
+              <RecordSelectionBuilder
                 value={selector}
                 onChange={setSelector}
+                objectType={selectedObjectType}
                 previewCount={previewCount}
-                totalCases={totalCases}
+                totalRecords={totalRecords}
               />
             )}
 
-            {currentStep === 5 && (
+            {currentStep === 6 && (
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">
                   Select the connectors your bot will use (mock/simulated)
@@ -444,7 +608,7 @@ export default function CreateBot() {
               </div>
             )}
 
-            {currentStep === 6 && (
+            {currentStep === 7 && (
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="botName">Bot Name *</Label>
@@ -484,9 +648,14 @@ export default function CreateBot() {
                       <span>Status:</span>
                       <Badge>Draft</Badge>
                     </div>
+                    <div className="flex items-center gap-2">
+                      <span>Scope:</span>
+                      <Badge variant="secondary">{selectedRole}</Badge>
+                      <Badge variant="outline">{selectedObjectType}</Badge>
+                    </div>
                     <div>Created by: {userRole}</div>
                     <div>Connectors: {selectedConnectors.length > 0 ? selectedConnectors.join(", ") : "None"}</div>
-                    <div>Case Selection: {selector.mode} mode</div>
+                    <div>Record Selection: {selector.mode} mode</div>
                     {expiresAt && <div>Expires: {new Date(expiresAt).toLocaleDateString()}</div>}
                   </div>
                 </div>
@@ -508,6 +677,17 @@ export default function CreateBot() {
 
           {currentStep === 1 && (
             <Button
+              onClick={() => setCurrentStep(2)}
+              disabled={!canProceed()}
+              data-testid="button-next-step"
+            >
+              Continue
+              <ArrowRight className="h-4 w-4 ml-2" />
+            </Button>
+          )}
+
+          {currentStep === 2 && (
+            <Button
               onClick={handleGenerate}
               disabled={!canProceed() || translateMutation.isPending}
               data-testid="button-generate"
@@ -521,7 +701,7 @@ export default function CreateBot() {
             </Button>
           )}
 
-          {currentStep === 2 && (
+          {currentStep === 3 && (
             <Button
               onClick={handleValidate}
               disabled={validateMutation.isPending}
@@ -533,14 +713,7 @@ export default function CreateBot() {
             </Button>
           )}
 
-          {currentStep === 3 && validation?.valid && (
-            <Button onClick={() => setCurrentStep(4)} data-testid="button-next-step">
-              Continue
-              <ArrowRight className="h-4 w-4 ml-2" />
-            </Button>
-          )}
-
-          {currentStep === 4 && (
+          {currentStep === 4 && validation?.valid && (
             <Button onClick={() => setCurrentStep(5)} data-testid="button-next-step">
               Continue
               <ArrowRight className="h-4 w-4 ml-2" />
@@ -555,6 +728,13 @@ export default function CreateBot() {
           )}
 
           {currentStep === 6 && (
+            <Button onClick={() => setCurrentStep(7)} data-testid="button-next-step">
+              Continue
+              <ArrowRight className="h-4 w-4 ml-2" />
+            </Button>
+          )}
+
+          {currentStep === 7 && (
             <Button
               onClick={handleSave}
               disabled={!canProceed() || saveMutation.isPending}

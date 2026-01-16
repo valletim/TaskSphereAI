@@ -275,16 +275,22 @@ export default function RunSimulation() {
             </CardHeader>
             <CardContent className="space-y-6">
               {/* Summary Stats */}
-              <div className="grid gap-4 sm:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-5">
                 <div className="p-4 rounded-lg bg-muted/50 text-center">
-                  <p className="text-3xl font-bold">{runResult.totalCases}</p>
-                  <p className="text-sm text-muted-foreground">Total Cases</p>
+                  <p className="text-3xl font-bold">{runResult.totalScanned || runResult.totalCases}</p>
+                  <p className="text-sm text-muted-foreground">Total Scanned</p>
+                </div>
+                <div className="p-4 rounded-lg bg-purple-50 dark:bg-purple-900/20 text-center">
+                  <p className="text-3xl font-bold text-purple-600 dark:text-purple-400">
+                    {runResult.totalMatched || runResult.totalCases}
+                  </p>
+                  <p className="text-sm text-muted-foreground">Selected by Filters</p>
                 </div>
                 <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-center">
                   <p className="text-3xl font-bold text-emerald-600 dark:text-emerald-400">
                     {runResult.matchedCases}
                   </p>
-                  <p className="text-sm text-muted-foreground">Matched</p>
+                  <p className="text-sm text-muted-foreground">Trigger Matched</p>
                 </div>
                 <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-center">
                   <p className="text-3xl font-bold text-blue-600 dark:text-blue-400">
@@ -307,6 +313,7 @@ export default function RunSimulation() {
                     <TableRow>
                       <TableHead>Case ID</TableHead>
                       <TableHead>Matched</TableHead>
+                      <TableHead>Matched Rules</TableHead>
                       <TableHead>Actions Applied</TableHead>
                       <TableHead>Blocked</TableHead>
                     </TableRow>
@@ -320,6 +327,17 @@ export default function RunSimulation() {
                             <Check className="h-5 w-5 text-emerald-500" />
                           ) : (
                             <X className="h-5 w-5 text-muted-foreground" />
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {detail.matchedRules && detail.matchedRules.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {detail.matchedRules.map((r, i) => (
+                                <Badge key={i} variant="outline" className="text-xs">{r}</Badge>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">-</span>
                           )}
                         </TableCell>
                         <TableCell>

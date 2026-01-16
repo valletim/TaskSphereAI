@@ -490,7 +490,7 @@ export class MemStorage implements IStorage {
       trigger,
       actions,
       safeguards: {
-        allowedActions: [...new Set(actions.map(a => a.type))],
+        allowedActions: Array.from(new Set(actions.map(a => a.type))),
         roleRequired: needsLead ? "Lead" : undefined,
         maxCasesPerRun: 50,
         expirationDate: hasIncidentTag ? 

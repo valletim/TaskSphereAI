@@ -30,6 +30,7 @@ import Dashboard from "@/pages/dashboard";
 import CreateBot from "@/pages/create-bot";
 import BotLibrary from "@/pages/bot-library";
 import BotDetail from "@/pages/bot-detail";
+import EditBot from "@/pages/edit-bot";
 import Runs from "@/pages/runs";
 import RunSimulation from "@/pages/run-simulation";
 import Governance from "@/pages/governance";
@@ -118,6 +119,7 @@ function Router() {
       <Route path="/create-bot" component={CreateBot} />
       <Route path="/bots" component={BotLibrary} />
       <Route path="/bots/:id" component={BotDetail} />
+      <Route path="/bots/:id/edit" component={EditBot} />
       <Route path="/runs" component={Runs} />
       <Route path="/runs/simulate" component={RunSimulation} />
       <Route path="/governance" component={Governance} />

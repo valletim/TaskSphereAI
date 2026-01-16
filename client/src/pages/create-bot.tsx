@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { CaseSelectionBuilder } from "@/components/case-selection-builder";
 import { 
   ArrowLeft, 
   ArrowRight, 
@@ -24,15 +25,16 @@ import {
   Zap,
   Save
 } from "lucide-react";
-import type { Workflow, ValidationResult, InsertBot } from "@shared/schema";
+import type { Workflow, ValidationResult, InsertBot, Selector } from "@shared/schema";
 import { CONNECTORS } from "@shared/schema";
 
 const STEPS = [
   { id: 1, title: "Intent", description: "Describe your automation" },
   { id: 2, title: "Translate", description: "Generate workflow" },
   { id: 3, title: "Validate", description: "Check guardrails" },
-  { id: 4, title: "Connect", description: "Select connectors" },
-  { id: 5, title: "Save", description: "Finalize bot" },
+  { id: 4, title: "Selection", description: "Define case filters" },
+  { id: 5, title: "Connect", description: "Select connectors" },
+  { id: 6, title: "Save", description: "Finalize bot" },
 ];
 
 const EXAMPLE_PROMPTS = [
@@ -40,6 +42,23 @@ const EXAMPLE_PROMPTS = [
   "If case contains keyword 'refund delay', assign to Premium queue and notify Slack channel #ops.",
   "For bug 'LoginAsAdmin failing', tag incident, attach KB KB-2210, and escalate to TSM.",
 ];
+
+const defaultSelector: Selector = {
+  mode: "keywords",
+  keywords: { include: [], exclude: [], matchType: "contains", operator: "OR" },
+  categorization: {
+    productFamily: [],
+    issueType: [],
+    subIssueType: [],
+    caseOrigin: [],
+    queue: [],
+    segment: [],
+    region: [],
+    priority: [],
+    operator: "AND",
+  },
+  intent: { label: "", minConfidence: 0.5 },
+};
 
 export default function CreateBot() {
   const [, navigate] = useLocation();
@@ -49,11 +68,31 @@ export default function CreateBot() {
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [workflowJson, setWorkflowJson] = useState("");
   const [validation, setValidation] = useState<ValidationResult | null>(null);
+  const [selector, setSelector] = useState<Selector>(defaultSelector);
   const [selectedConnectors, setSelectedConnectors] = useState<string[]>([]);
   const [botName, setBotName] = useState("");
   const [botDescription, setBotDescription] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [userRole, setUserRole] = useState("Lead");
+  const [previewCount, setPreviewCount] = useState<number | undefined>();
+  const [totalCases, setTotalCases] = useState<number | undefined>();
+
+  const previewMutation = useMutation({
+    mutationFn: async (sel: Selector) => {
+      const res = await apiRequest("POST", "/api/preview-cases", { selector: sel });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setPreviewCount(data.count);
+      setTotalCases(data.total);
+    },
+  });
+
+  useEffect(() => {
+    if (currentStep === 4) {
+      previewMutation.mutate(selector);
+    }
+  }, [selector, currentStep]);
 
   const translateMutation = useMutation({
     mutationFn: async (prompt: string) => {
@@ -136,6 +175,7 @@ export default function CreateBot() {
       name: botName,
       description: botDescription || intent,
       workflow,
+      selector,
       status: "draft",
       connectors: selectedConnectors,
       createdBy: userRole,
@@ -159,7 +199,8 @@ export default function CreateBot() {
       case 2: return workflow !== null;
       case 3: return validation?.valid === true;
       case 4: return true;
-      case 5: return botName.trim().length > 0;
+      case 5: return true;
+      case 6: return botName.trim().length > 0;
       default: return false;
     }
   };
@@ -169,18 +210,16 @@ export default function CreateBot() {
   return (
     <div className="flex-1 overflow-auto p-6 md:p-8">
       <div className="max-w-4xl mx-auto space-y-6">
-        {/* Header */}
         <div className="flex items-center gap-4">
           <Button variant="ghost" size="icon" onClick={() => navigate("/")} data-testid="button-back">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div>
             <h1 className="text-2xl font-bold">Create Bot</h1>
-            <p className="text-muted-foreground">Build your automation in 5 easy steps</p>
+            <p className="text-muted-foreground">Build your automation in 6 easy steps</p>
           </div>
         </div>
 
-        {/* Progress */}
         <div className="space-y-4">
           <Progress value={progress} className="h-2" />
           <div className="flex justify-between">
@@ -206,7 +245,6 @@ export default function CreateBot() {
           </div>
         </div>
 
-        {/* Step Content */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -216,7 +254,6 @@ export default function CreateBot() {
             <CardDescription>{STEPS[currentStep - 1].description}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* Step 1: Intent */}
             {currentStep === 1 && (
               <div className="space-y-4">
                 <div className="space-y-2">
@@ -250,7 +287,6 @@ export default function CreateBot() {
               </div>
             )}
 
-            {/* Step 2: Translate */}
             {currentStep === 2 && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -278,7 +314,6 @@ export default function CreateBot() {
               </div>
             )}
 
-            {/* Step 3: Validation */}
             {currentStep === 3 && validation && (
               <div className="space-y-4">
                 <div className={`flex items-center gap-3 p-4 rounded-lg ${
@@ -365,8 +400,16 @@ export default function CreateBot() {
               </div>
             )}
 
-            {/* Step 4: Connectors */}
             {currentStep === 4 && (
+              <CaseSelectionBuilder
+                value={selector}
+                onChange={setSelector}
+                previewCount={previewCount}
+                totalCases={totalCases}
+              />
+            )}
+
+            {currentStep === 5 && (
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">
                   Select the connectors your bot will use (mock/simulated)
@@ -401,8 +444,7 @@ export default function CreateBot() {
               </div>
             )}
 
-            {/* Step 5: Save */}
-            {currentStep === 5 && (
+            {currentStep === 6 && (
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="botName">Bot Name *</Label>
@@ -441,6 +483,7 @@ export default function CreateBot() {
                     <p>Status: <Badge>Draft</Badge></p>
                     <p>Created by: {userRole}</p>
                     <p>Connectors: {selectedConnectors.length > 0 ? selectedConnectors.join(", ") : "None"}</p>
+                    <p>Case Selection: {selector.mode} mode</p>
                     {expiresAt && <p>Expires: {new Date(expiresAt).toLocaleDateString()}</p>}
                   </div>
                 </div>
@@ -449,7 +492,6 @@ export default function CreateBot() {
           </CardContent>
         </Card>
 
-        {/* Navigation */}
         <div className="flex justify-between gap-4">
           <Button
             variant="outline"
@@ -503,6 +545,13 @@ export default function CreateBot() {
           )}
 
           {currentStep === 5 && (
+            <Button onClick={() => setCurrentStep(6)} data-testid="button-next-step">
+              Continue
+              <ArrowRight className="h-4 w-4 ml-2" />
+            </Button>
+          )}
+
+          {currentStep === 6 && (
             <Button
               onClick={handleSave}
               disabled={!canProceed() || saveMutation.isPending}

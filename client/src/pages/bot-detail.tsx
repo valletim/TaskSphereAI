@@ -101,7 +101,7 @@ export default function BotDetail() {
         <div className="text-center">
           <p className="text-lg font-medium">Bot not found</p>
           <Link href="/bots">
-            <Button variant="link">Back to Bot Library</Button>
+            <Button variant="ghost">Back to Bot Library</Button>
           </Link>
         </div>
       </div>
@@ -128,6 +128,12 @@ export default function BotDetail() {
             </div>
           </div>
           <div className="flex gap-2">
+            <Link href={`/bots/${bot.id}/edit`}>
+              <Button variant="outline" data-testid="button-edit-bot">
+                <Settings className="h-4 w-4 mr-2" />
+                Edit
+              </Button>
+            </Link>
             <Link href={`/runs/simulate?botId=${bot.id}`}>
               <Button variant="outline" data-testid="button-run-simulation">
                 <Play className="h-4 w-4 mr-2" />
@@ -337,7 +343,7 @@ export default function BotDetail() {
                     <Activity className="h-12 w-12 mx-auto mb-4 opacity-50" />
                     <p>No runs yet</p>
                     <Link href={`/runs/simulate?botId=${bot.id}`}>
-                      <Button variant="link">Run a simulation</Button>
+                      <Button variant="ghost">Run a simulation</Button>
                     </Link>
                   </div>
                 )}
